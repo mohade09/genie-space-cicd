@@ -6,24 +6,23 @@ on:
   pull_request:
     branches: [main]
 
-env:
-  DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
-  DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
-  GENIE_SPACE_ID: "01f11d54af0f1def8c66c19394727920"
-  WAREHOUSE_ID: "2493f72e171308c0"
-  CATALOG: "vdm_classic_aerfvt_catalog"
-  SCHEMA: "gold"
-
 jobs:
   deploy-dev:
     name: Deploy to Dev
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    env:
+      DATABRICKS_HOST: ${{ secrets.DEV_DATABRICKS_HOST }}
+      DATABRICKS_TOKEN: ${{ secrets.DEV_DATABRICKS_TOKEN }}
+      WAREHOUSE_ID: "2493f72e171308c0"
+      CATALOG: "vdm_classic_aerfvt_catalog"
+      SCHEMA: "gold"
+      SPACE_TITLE: "Gold Sales & Customer Analytics (Dev)"
     steps:
       - uses: actions/checkout@v4
 
-      - name: Update Genie Space (dev)
-        run: python scripts/deploy_genie.py --action update
+      - name: Deploy Genie Space (dev)
+        run: python scripts/deploy_genie.py --action deploy
 
       - name: Validate Genie Space
         run: python scripts/deploy_genie.py --action validate
@@ -33,11 +32,18 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     environment: production
+    env:
+      DATABRICKS_HOST: ${{ secrets.PROD_DATABRICKS_HOST }}
+      DATABRICKS_TOKEN: ${{ secrets.PROD_DATABRICKS_TOKEN }}
+      WAREHOUSE_ID: "2493f72e171308c0"
+      CATALOG: "vdm_classic_aerfvt_catalog"
+      SCHEMA: "gold"
+      SPACE_TITLE: "Gold Sales & Customer Analytics"
     steps:
       - uses: actions/checkout@v4
 
-      - name: Update Genie Space (prod)
-        run: python scripts/deploy_genie.py --action update
+      - name: Deploy Genie Space (prod)
+        run: python scripts/deploy_genie.py --action deploy
 
       - name: Validate Genie Space
         run: python scripts/deploy_genie.py --action validate

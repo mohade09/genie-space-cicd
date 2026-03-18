@@ -10,19 +10,21 @@ and generate accurate SQL. Keep both up to date when the underlying tables chang
 Genie Spaces are not natively supported as Databricks Asset Bundle resources,
 so this script manages the full lifecycle through the REST API:
 
-    python scripts/deploy_genie.py --action create    # first-time setup
-    python scripts/deploy_genie.py --action update    # sync config changes
-    python scripts/deploy_genie.py --action validate  # verify space health
+    python scripts/deploy_genie.py --action deploy      # create or update (idempotent)
+    python scripts/deploy_genie.py --action validate   # verify space health
 
-CI/CD (.github/workflows/deploy.yml) runs update + validate on every push/PR.
+The deploy action looks up the space by title. If it exists, it updates;
+if not, it creates a new one. No space ID needed.
+
+CI/CD (.github/workflows/deploy.yml) runs deploy + validate on every push/PR.
 
 Environment variables:
     DATABRICKS_HOST    Workspace URL
     DATABRICKS_TOKEN   PAT or OAuth token
-    GENIE_SPACE_ID     Existing space ID (required for update/validate)
     WAREHOUSE_ID       SQL warehouse that executes generated queries
     CATALOG            Unity Catalog name
     SCHEMA             Target schema containing the gold-layer tables
+    SPACE_TITLE        Display name of the Genie Space (used for lookup)
 """
 
 import argparse
@@ -41,7 +43,7 @@ def get_config():
         "warehouse_id": os.environ.get("WAREHOUSE_ID", "2493f72e171308c0"),
         "catalog": os.environ.get("CATALOG", "vdm_classic_aerfvt_catalog"),
         "schema": os.environ.get("SCHEMA", "gold"),
-        "space_id": os.environ.get("GENIE_SPACE_ID", ""),
+        "space_title": os.environ.get("SPACE_TITLE", "Gold Sales & Customer Analytics"),
     }
 
 
@@ -126,7 +128,7 @@ def genie_payload(cfg):
     }
 
     return {
-        "title": "Gold Sales & Customer Analytics",
+        "title": cfg["space_title"],
         "description": (
             "Natural language analytics on gold-layer sales and customer data. "
             "Explore daily sales trends, customer 360 profiles, order details, "
@@ -152,45 +154,55 @@ def api_call(method, url, token, data=None):
         sys.exit(1)
 
 
-def create(cfg):
+def find_space(cfg):
+    """Find an existing Genie Space by title. Returns space_id or None."""
     url = f"{cfg['host']}/api/2.0/genie/spaces"
-    result = api_call("POST", url, cfg["token"], genie_payload(cfg))
-    space_id = result.get("space_id", result.get("id", "unknown"))
-    print(f"Created Genie Space: {space_id}")
-    print(f"URL: {cfg['host']}/genie/rooms/{space_id}")
-    return space_id
+    result = api_call("GET", url, cfg["token"])
+    for space in result.get("spaces", []):
+        if space.get("title") == cfg["space_title"]:
+            return space["space_id"]
+    return None
 
 
-def update(cfg):
-    if not cfg["space_id"]:
-        print("Error: GENIE_SPACE_ID required for update", file=sys.stderr)
-        sys.exit(1)
-    url = f"{cfg['host']}/api/2.0/genie/spaces/{cfg['space_id']}"
+def deploy(cfg):
+    """Create or update the Genie Space (idempotent)."""
+    space_id = find_space(cfg)
     payload = genie_payload(cfg)
-    payload["space_id"] = cfg["space_id"]
-    api_call("PATCH", url, cfg["token"], payload)
-    print(f"Updated Genie Space: {cfg['space_id']}")
+
+    if space_id:
+        url = f"{cfg['host']}/api/2.0/genie/spaces/{space_id}"
+        payload["space_id"] = space_id
+        api_call("PATCH", url, cfg["token"], payload)
+        print(f"Updated Genie Space: {space_id}")
+    else:
+        url = f"{cfg['host']}/api/2.0/genie/spaces"
+        result = api_call("POST", url, cfg["token"], payload)
+        space_id = result.get("space_id", result.get("id", "unknown"))
+        print(f"Created Genie Space: {space_id}")
+
+    print(f"URL: {cfg['host']}/genie/rooms/{space_id}")
 
 
 def validate(cfg):
     """Validate the Genie Space exists and is queryable."""
-    space_id = cfg["space_id"]
+    space_id = find_space(cfg)
     if not space_id:
-        print("Error: GENIE_SPACE_ID required for validation", file=sys.stderr)
+        print(f"Error: Genie Space '{cfg['space_title']}' not found", file=sys.stderr)
         sys.exit(1)
     url = f"{cfg['host']}/api/2.0/genie/spaces/{space_id}"
     result = api_call("GET", url, cfg["token"])
     print(f"Genie Space '{result.get('title')}' is valid")
+    print(f"  Space ID:  {space_id}")
     print(f"  Warehouse: {result.get('warehouse_id')}")
 
 
 def main():
     parser = argparse.ArgumentParser(description="Deploy Genie Space")
-    parser.add_argument("--action", choices=["create", "update", "validate"], required=True)
+    parser.add_argument("--action", choices=["deploy", "validate"], required=True)
     args = parser.parse_args()
 
     cfg = get_config()
-    actions = {"create": create, "update": update, "validate": validate}
+    actions = {"deploy": deploy, "validate": validate}
     actions[args.action](cfg)
 
 

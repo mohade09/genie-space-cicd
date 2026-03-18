@@ -1,0 +1,40 @@
+bundle:
+  name: genie-space-cicd
+
+workspace:
+  host: https://fe-vm-vdm-classic-aerfvt.cloud.databricks.com
+
+variables:
+  catalog:
+    description: Unity Catalog name
+    default: vdm_classic_aerfvt_catalog
+  schema:
+    description: Gold schema name
+    default: gold
+  warehouse_id:
+    description: SQL Warehouse ID for Genie Space
+    default: 2493f72e171308c0
+
+include:
+  - resources/*.yml
+
+targets:
+  dev:
+    mode: development
+    default: true
+    variables:
+      catalog: vdm_classic_aerfvt_catalog
+      schema: gold
+
+  staging:
+    variables:
+      catalog: vdm_classic_aerfvt_catalog
+      schema: gold
+
+  prod:
+    mode: production
+    variables:
+      catalog: vdm_classic_aerfvt_catalog
+      schema: gold
+    run_as:
+      service_principal_name: ${bundle.name}-prod-sp

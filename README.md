@@ -1,6 +1,8 @@
 # Genie Space CI/CD
 
-Deploy and manage a Databricks Genie Space as code using GitHub Actions and the REST API.
+A template for deploying and managing Databricks Genie Spaces as code using GitHub Actions and the REST API.
+
+> **This is a template, not a production-ready deployment.** Do not deploy directly to a production environment. Fork this repo, customize the configuration (tables, instructions, sample questions, environment variables) for your use case, validate in a dev workspace, and only then promote to production.
 
 ## What is a Genie Space?
 
@@ -24,7 +26,12 @@ The deploy script (`deploy_genie.py`) manages the Genie Space lifecycle:
 
 This makes deploys fully idempotent — run it as many times as you want.
 
-## Quick Start
+## Getting Started
+
+1. **Fork** this repo
+2. **Customize** `deploy_genie.py` for your tables, instructions, and questions
+3. **Deploy to dev** and validate the space works as expected
+4. **Promote to production** once validated
 
 ### Manual Deploy
 
@@ -34,7 +41,7 @@ export DATABRICKS_TOKEN="your-token"
 export WAREHOUSE_ID="your-warehouse-id"
 export CATALOG="your-catalog"
 export SCHEMA="gold"
-export SPACE_TITLE="Gold Sales & Customer Analytics"
+export SPACE_TITLE="Your Genie Space Name"
 
 python scripts/deploy_genie.py --action deploy
 python scripts/deploy_genie.py --action validate
@@ -68,17 +75,85 @@ All configuration is via environment variables, set per-environment in `deploy.y
 | `SCHEMA` | Target schema (gold layer) | `gold` |
 | `SPACE_TITLE` | Genie Space display name | `Gold Sales & Customer Analytics` |
 
-## What Gets Deployed
+## Genie Space REST API Reference
 
-The Genie Space is configured with:
+This template uses the following Databricks REST API endpoints. Refer to these when customizing the deploy script.
 
-- **Tables**: `dim_customers`, `dim_orders`, `fact_daily_sales`, `fact_customer_360`
-- **General instructions**: Revenue definitions, date defaults, formatting rules, customer metric definitions
-- **Sample questions**: 8 curated questions to guide users
+### Endpoints
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/2.0/genie/spaces` | List all Genie Spaces (used to find space by title) |
+| `POST` | `/api/2.0/genie/spaces` | Create a new Genie Space |
+| `GET` | `/api/2.0/genie/spaces/{space_id}` | Get space details |
+| `PATCH` | `/api/2.0/genie/spaces/{space_id}` | Update an existing space |
+
+### Payload Structure
+
+The API uses a `serialized_space` field (JSON string) for the space configuration:
+
+```json
+{
+  "title": "Space Name",
+  "description": "Space description",
+  "warehouse_id": "your-warehouse-id",
+  "serialized_space": "<JSON string — see structure below>"
+}
+```
+
+#### serialized_space Structure
+
+```json
+{
+  "version": 2,
+  "config": {
+    "sample_questions": [
+      {
+        "id": "<32-hex UUID, no hyphens>",
+        "question": ["What is the total revenue?"]
+      }
+    ]
+  },
+  "instructions": {
+    "text_instructions": [
+      {
+        "content": [
+          "Instruction line 1",
+          "Instruction line 2"
+        ]
+      }
+    ]
+  },
+  "data_sources": {
+    "tables": [
+      { "identifier": "catalog.schema.table_name" }
+    ]
+  }
+}
+```
+
+#### Key Constraints
+
+- **`title`** — not `display_name`; the API uses `title`
+- **`sample_questions[].id`** — must be a lowercase 32-hex UUID without hyphens
+- **`data_sources.tables`** — must be sorted alphabetically by `identifier`
+- **`instructions.text_instructions[].content`** — array of strings, each string is one instruction line
+
+### Authentication
+
+All requests require a `Bearer` token in the `Authorization` header:
+
+```
+Authorization: Bearer <your-databricks-token>
+```
+
+Use a Personal Access Token (PAT) or OAuth token with workspace-level access.
 
 ## Customizing
 
-- **Tables**: Edit the `genie_payload()` function in `deploy_genie.py`
-- **Instructions**: Edit the `GENERAL_INSTRUCTIONS` list in `deploy_genie.py`
-- **Sample questions**: Edit the `SAMPLE_QUESTIONS` list in `deploy_genie.py`
-- **Per-environment config**: Edit the `env` blocks in `deploy.yml`
+Before deploying, update these in `deploy_genie.py`:
+
+- **Tables** — edit the table list in `genie_payload()` to match your Unity Catalog tables
+- **General instructions** — edit `GENERAL_INSTRUCTIONS` to define business logic, formatting rules, and metric definitions for your domain
+- **Sample questions** — edit `SAMPLE_QUESTIONS` with questions relevant to your data
+- **Per-environment config** — edit the `env` blocks in `deploy.yml` to match your dev/prod workspaces

@@ -1,4 +1,4 @@
-# Genie Space CI/CD
+# Genie Space CI/CD <!-- v0.1.0 -->
 
 A template for deploying and managing Databricks Genie Spaces as code using GitHub Actions and the REST API.
 
